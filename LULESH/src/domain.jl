@@ -2637,41 +2637,24 @@ function calcPressureForElems( p_new, bvc,
 
 end
 
+# All array arguments must already be device arrays (JACCArray).
 function JcalcPressureForElems( domain::Domain, p_new, bvc, pbvc, e_old, compression, vnewc, pmin, p_cut,eosvmax, length, total_time_microseconds )
 
     c1s = 2.0/3.0
-    # Possible to 
-    # Convert arrays to JACCArray
-    bvc_d = JACCArray(bvc)
-    pbvc_d = JACCArray(pbvc)
-    compression_d = JACCArray(compression)
-    p_new_d = JACCArray(p_new)
-    e_old_d = JACCArray(e_old)
-    vnewc_d = JACCArray(vnewc)
 
     # Measure the time taken for each part of the calculation
     elapsed_time = @elapsed begin
-        JACC.parallel_for( length, calcPressureForElems_part1, bvc_d, pbvc_d, compression_d, c1s)
+        JACC.parallel_for( length, calcPressureForElems_part1, bvc, pbvc, compression, c1s)
     end
     println("calcPressureForElems_part1: ", elapsed_time)
     total_time_microseconds[] += elapsed_time
 
 
     elapsed_time = @elapsed begin
-        JACC.parallel_for( length, calcPressureForElems_part2, p_new_d, bvc_d, e_old_d, p_cut, vnewc_d, eosvmax, pmin)
+        JACC.parallel_for( length, calcPressureForElems_part2, p_new, bvc, e_old, p_cut, vnewc, eosvmax, pmin)
     end
     # println("calcPressureForElems_part2: ", time)
     total_time_microseconds[] += elapsed_time
-
-
-    # Copy values back to original arrays
-    copyto!(p_new, p_new_d)
-    copyto!(bvc, bvc_d)
-    copyto!(pbvc, pbvc_d)
-    copyto!(e_old, e_old_d)
-    copyto!(vnewc, vnewc_d)
-    copyto!(compression, compression_d)
-
 
 end
 
@@ -2806,24 +2789,24 @@ function JCalcEnergyForElems( domain::Domain, p_new,  e_new,  q_new, bvc,  pbvc,
     TINY1 = 0.111111e-36
     TINY3 = 0.333333e-18
     SIXTH = 1.0 / 6.0
-    pHalfStep = Vector{Float64}(undef, length)
-
-    # Convert arrays to JACC.Array
-    e_new_d = JACCArray(e_new)
+    # Inputs: copy to the device once
     e_old_d = JACCArray(e_old)
     delvc_d = JACCArray(delvc)
     p_old_d = JACCArray(p_old)
     q_old_d = JACCArray(q_old)
     work_d = JACCArray(work)
-    pHalfStep_d = JACCArray(pHalfStep)
-    bvc_d = JACCArray(bvc)
-    pbvc_d = JACCArray(pbvc)
+    compression_d = JACCArray(compression)
     compHalfStep_d = JACCArray(compHalfStep)
     vnewc_d = JACCArray(vnewc)
-    p_new_d = JACCArray(p_new)
-    q_new_d = JACCArray(q_new)
     ql_d = JACCArray(ql)
     qq_d = JACCArray(qq)
+    # Outputs and scratch: every element is written by the kernels below
+    e_new_d = similar(e_old_d)
+    p_new_d = similar(e_old_d)
+    q_new_d = similar(e_old_d)
+    bvc_d = similar(e_old_d)
+    pbvc_d = similar(e_old_d)
+    pHalfStep_d = similar(e_old_d)
 
     # Measure time
     elapsed_time = @elapsed begin
@@ -2832,9 +2815,7 @@ function JCalcEnergyForElems( domain::Domain, p_new,  e_new,  q_new, bvc,  pbvc,
     total_time_microseconds[] += elapsed_time
 
 
-    copyto!(e_new, e_new_d)
-    JcalcPressureForElems( domain, pHalfStep, bvc, pbvc, e_new, compHalfStep, vnewc, pmin, p_cut, eosvmax, length, total_time_microseconds )
-    copyto!(pHalfStep_d, pHalfStep); copyto!(bvc_d, bvc); copyto!(pbvc_d, pbvc)
+    JcalcPressureForElems( domain, pHalfStep_d, bvc_d, pbvc_d, e_new_d, compHalfStep_d, vnewc_d, pmin, p_cut, eosvmax, length, total_time_microseconds )
 
     elapsed_time = @elapsed begin
         JACC.parallel_for( length, update_values2, compHalfStep_d, delvc_d, q_new_d, pbvc_d, e_new_d, bvc_d, pHalfStep_d, rho0, TINY1, TINY3, ql_d, qq_d, p_old_d, q_old_d )
@@ -2846,18 +2827,14 @@ function JCalcEnergyForElems( domain::Domain, p_new,  e_new,  q_new, bvc,  pbvc,
     end
     total_time_microseconds[] += elapsed_time
 
-    copyto!(e_new, e_new_d)
-    JcalcPressureForElems( domain, p_new, bvc, pbvc, e_new, compression, vnewc, pmin, p_cut, eosvmax, length, total_time_microseconds )
-    copyto!(p_new_d, p_new); copyto!(bvc_d, bvc); copyto!(pbvc_d, pbvc)
+    JcalcPressureForElems( domain, p_new_d, bvc_d, pbvc_d, e_new_d, compression_d, vnewc_d, pmin, p_cut, eosvmax, length, total_time_microseconds )
 
     elapsed_time = @elapsed begin
         JACC.parallel_for( length, update_values_4, delvc_d, pbvc_d, e_new_d, vnewc_d, bvc_d, p_new_d, rho0, TINY1, TINY3, ql_d, qq_d, p_old_d, q_old_d, pHalfStep_d, q_new_d, SIXTH, e_cut, emin )
     end
     total_time_microseconds[] += elapsed_time
 
-    copyto!(e_new, e_new_d)
-    JcalcPressureForElems( domain, p_new, bvc, pbvc, e_new, compression, vnewc, pmin, p_cut, eosvmax, length, total_time_microseconds )
-    copyto!(p_new_d, p_new); copyto!(bvc_d, bvc); copyto!(pbvc_d, pbvc)
+    JcalcPressureForElems( domain, p_new_d, bvc_d, pbvc_d, e_new_d, compression_d, vnewc_d, pmin, p_cut, eosvmax, length, total_time_microseconds )
 
     elapsed_time = @elapsed begin
         JACC.parallel_for( length, update_values_5, delvc_d, pbvc_d, e_new_d, vnewc_d, bvc_d, p_new_d, rho0, TINY1, TINY3, ql_d, qq_d, q_new_d, q_cut )
@@ -2865,21 +2842,12 @@ function JCalcEnergyForElems( domain::Domain, p_new,  e_new,  q_new, bvc,  pbvc,
     total_time_microseconds[] += elapsed_time
     println( "Total time inside function: ", total_time_microseconds[] )
 
-    # Copy data back from JACC.Array to original arrays
+    # Outputs used by the caller: copy back to the host once
     copyto!(e_new, e_new_d)
     copyto!(p_new, p_new_d)
     copyto!(q_new, q_new_d)
     copyto!(bvc, bvc_d)
     copyto!(pbvc, pbvc_d)
-    copyto!(p_old, p_old_d)
-    copyto!(e_old, e_old_d)
-    copyto!(q_old, q_old_d)
-    copyto!(compHalfStep, compHalfStep_d)
-    copyto!(vnewc, vnewc_d)
-    copyto!(work, work_d)
-    copyto!(delvc, delvc_d)
-    copyto!(qq, qq_d)
-    copyto!(ql, ql_d)
 
 
 
