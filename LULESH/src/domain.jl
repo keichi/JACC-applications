@@ -2809,21 +2809,21 @@ function JCalcEnergyForElems( domain::Domain, p_new,  e_new,  q_new, bvc,  pbvc,
     pHalfStep = Vector{Float64}(undef, length)
 
     # Convert arrays to JACC.Array
-    e_new_d = JACC.Array(e_new)
-    e_old_d = JACC.Array(e_old)
-    delvc_d = JACC.Array(delvc)
-    p_old_d = JACC.Array(p_old)
-    q_old_d = JACC.Array(q_old)
-    work_d = JACC.Array(work)
-    pHalfStep_d = JACC.Array(pHalfStep)
-    bvc_d = JACC.Array(bvc)
-    pbvc_d = JACC.Array(pbvc)
-    compHalfStep_d = JACC.Array(compHalfStep)
-    vnewc_d = JACC.Array(vnewc)
-    p_new_d = JACC.Array(p_new)
-    q_new_d = JACC.Array(q_new)
-    ql_d = JACC.Array(ql)
-    qq_d = JACC.Array(qq)
+    e_new_d = JACCArray(e_new)
+    e_old_d = JACCArray(e_old)
+    delvc_d = JACCArray(delvc)
+    p_old_d = JACCArray(p_old)
+    q_old_d = JACCArray(q_old)
+    work_d = JACCArray(work)
+    pHalfStep_d = JACCArray(pHalfStep)
+    bvc_d = JACCArray(bvc)
+    pbvc_d = JACCArray(pbvc)
+    compHalfStep_d = JACCArray(compHalfStep)
+    vnewc_d = JACCArray(vnewc)
+    p_new_d = JACCArray(p_new)
+    q_new_d = JACCArray(q_new)
+    ql_d = JACCArray(ql)
+    qq_d = JACCArray(qq)
 
     # Measure time
     elapsed_time = @elapsed begin
@@ -2832,7 +2832,9 @@ function JCalcEnergyForElems( domain::Domain, p_new,  e_new,  q_new, bvc,  pbvc,
     total_time_microseconds[] += elapsed_time
 
 
+    copyto!(e_new, e_new_d)
     JcalcPressureForElems( domain, pHalfStep, bvc, pbvc, e_new, compHalfStep, vnewc, pmin, p_cut, eosvmax, length, total_time_microseconds )
+    copyto!(pHalfStep_d, pHalfStep); copyto!(bvc_d, bvc); copyto!(pbvc_d, pbvc)
 
     elapsed_time = @elapsed begin
         JACC.parallel_for( length, update_values2, compHalfStep_d, delvc_d, q_new_d, pbvc_d, e_new_d, bvc_d, pHalfStep_d, rho0, TINY1, TINY3, ql_d, qq_d, p_old_d, q_old_d )
@@ -2844,14 +2846,18 @@ function JCalcEnergyForElems( domain::Domain, p_new,  e_new,  q_new, bvc,  pbvc,
     end
     total_time_microseconds[] += elapsed_time
 
+    copyto!(e_new, e_new_d)
     JcalcPressureForElems( domain, p_new, bvc, pbvc, e_new, compression, vnewc, pmin, p_cut, eosvmax, length, total_time_microseconds )
+    copyto!(p_new_d, p_new); copyto!(bvc_d, bvc); copyto!(pbvc_d, pbvc)
 
     elapsed_time = @elapsed begin
         JACC.parallel_for( length, update_values_4, delvc_d, pbvc_d, e_new_d, vnewc_d, bvc_d, p_new_d, rho0, TINY1, TINY3, ql_d, qq_d, p_old_d, q_old_d, pHalfStep_d, q_new_d, SIXTH, e_cut, emin )
     end
     total_time_microseconds[] += elapsed_time
 
+    copyto!(e_new, e_new_d)
     JcalcPressureForElems( domain, p_new, bvc, pbvc, e_new, compression, vnewc, pmin, p_cut, eosvmax, length, total_time_microseconds )
+    copyto!(p_new_d, p_new); copyto!(bvc_d, bvc); copyto!(pbvc_d, pbvc)
 
     elapsed_time = @elapsed begin
         JACC.parallel_for( length, update_values_5, delvc_d, pbvc_d, e_new_d, vnewc_d, bvc_d, p_new_d, rho0, TINY1, TINY3, ql_d, qq_d, q_new_d, q_cut )
